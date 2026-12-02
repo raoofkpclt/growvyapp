@@ -30,6 +30,9 @@ type FormErrors = { email?: string; password?: string; general?: string };
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+/** removes every space, tab and line break */
+const noSpaces = (v: string) => v.replace(/\s/g, "");
+
 const MESSAGES: Record<string, string> = {
   "auth/user-not-found": "No account found with this email.",
   "auth/wrong-password": "Incorrect password. Please try again.",
@@ -70,21 +73,47 @@ const StaffLogin = () => {
     // "Remember me" off = signed out when the browser tab is closed
     setPersistence(auth, remember ? browserLocalPersistence : browserSessionPersistence);
 
+  /* spaces are removed as the person types or pastes, with a short message */
+  const onEmailChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const raw = e.target.value;
+    const clean = noSpaces(raw);
+    setEmail(clean);
+    setErrors((p) => ({
+      ...p,
+      email: clean !== raw ? "Spaces are not allowed in the email" : undefined,
+      general: undefined,
+    }));
+  };
+
+  const onPasswordChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const raw = e.target.value;
+    const clean = noSpaces(raw);
+    setPassword(clean);
+    setErrors((p) => ({
+      ...p,
+      password: clean !== raw ? "Spaces are not allowed in the password" : undefined,
+      general: undefined,
+    }));
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setInfo("");
 
+    const cleanEmail = noSpaces(email);
+    const cleanPassword = noSpaces(password);
+
     const next: FormErrors = {};
-    if (!email) next.email = "Email is required";
-    else if (!EMAIL_RE.test(email)) next.email = "Enter a valid email address";
-    if (!password) next.password = "Password is required";
+    if (!cleanEmail) next.email = "Email is required";
+    else if (!EMAIL_RE.test(cleanEmail)) next.email = "Enter a valid email address";
+    if (!cleanPassword) next.password = "Password is required";
     if (next.email || next.password) return setErrors(next);
 
     setErrors({});
     setLoading(true);
     try {
       await persistence();
-      const { user } = await signInWithEmailAndPassword(auth, email, password);
+      const { user } = await signInWithEmailAndPassword(auth, cleanEmail, cleanPassword);
       await enterIfStaff(user);
     } catch (err) {
       const code = (err as { code?: string }).code ?? "";
@@ -116,13 +145,15 @@ const StaffLogin = () => {
 
   const handleForgot = async () => {
     setInfo("");
-    if (!email) return setErrors({ email: "Enter your email first, then tap Forgot password" });
-    if (!EMAIL_RE.test(email)) return setErrors({ email: "Enter a valid email address" });
+    const cleanEmail = noSpaces(email);
+    if (!cleanEmail)
+      return setErrors({ email: "Enter your email first, then tap Forgot password" });
+    if (!EMAIL_RE.test(cleanEmail)) return setErrors({ email: "Enter a valid email address" });
 
     setErrors({});
     setResetting(true);
     try {
-      await sendPasswordResetEmail(auth, email);
+      await sendPasswordResetEmail(auth, cleanEmail);
       // same message whether or not the account exists, so emails can't be guessed
       setInfo("If an account exists for this email, a password reset link has been sent.");
     } catch (err) {
@@ -164,7 +195,7 @@ const StaffLogin = () => {
           autoCapitalize="none"
           placeholder="you@growvy.com"
           value={email}
-          onChange={(e) => setEmail(e.target.value)}
+          onChange={onEmailChange}
           error={errors.email}
         />
         <Field
@@ -174,7 +205,7 @@ const StaffLogin = () => {
           autoComplete="current-password"
           placeholder="Enter your password"
           value={password}
-          onChange={(e) => setPassword(e.target.value)}
+          onChange={onPasswordChange}
           error={errors.password}
           trailing={<ArrowButton loading={loading} label="Sign in" />}
         />

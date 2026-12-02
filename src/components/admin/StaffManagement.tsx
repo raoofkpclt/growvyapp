@@ -65,6 +65,17 @@ const MAX_MB = 5;
 /** 16px text on phones stops iOS Safari zooming into a field when it is tapped */
 const fieldCls = `${inputCls} !text-base sm:!text-sm`;
 
+/* ───────────── input cleaning ───────────── */
+/** removes every space, tab and line break */
+const noSpaces = (v: string) => v.replace(/\s/g, "");
+/** no leading space, and only one space between words */
+const tidyName = (v: string) => v.replace(/^\s+/, "").replace(/\s{2,}/g, " ");
+/** final clean for a name: trimmed, single spaces */
+const cleanName = (v: string) => v.trim().replace(/\s{2,}/g, " ");
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const PHONE_RE = /^\+?\d{10,15}$/; // change the length if you only want 10-digit numbers
+
 /* ───────────── File picker with preview ───────────── */
 const FilePick = ({
   label,
@@ -181,6 +192,16 @@ const StaffModal = ({
   // what this person will actually get right now
   const effective = custom ? perms : ROLE_PERMISSIONS[form.role];
 
+  // strips spaces from a field as the person types or pastes, and says why
+  const setNoSpace =
+    (key: "email" | "password" | "phone" | "idProofNumber", label: string) =>
+    (e: React.ChangeEvent<HTMLInputElement>) => {
+      const raw = e.target.value;
+      const clean = noSpaces(raw);
+      setForm((f) => ({ ...f, [key]: clean }));
+      setErr(clean !== raw ? `${label} can't contain spaces.` : "");
+    };
+
   const toggleCustom = (on: boolean) => {
     setCustom(on);
     if (on) setPerms(permissionsFor(form.role, null));
@@ -210,18 +231,38 @@ const StaffModal = ({
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     setErr("");
-    if (!form.name.trim()) return setErr("Name is required.");
-    if (!editing) {
-      if (!form.email.trim()) return setErr("Email is required.");
-      if (form.password.length < 6)
-        return setErr("Password must be at least 6 characters.");
-    }
-    if (!form.phone.trim()) return setErr("Phone number is required.");
 
-    const idErr = validateIdNumber(form.idProofType, form.idProofNumber);
+    const name = cleanName(form.name);
+    const email = noSpaces(form.email);
+    const phone = noSpaces(form.phone);
+    const password = noSpaces(form.password);
+    const idNumber = noSpaces(form.idProofNumber);
+
+    if (!name) return setErr("Name is required.");
+    if (!editing) {
+      if (!email) return setErr("Email is required.");
+      if (!EMAIL_RE.test(email)) return setErr("Enter a valid email address.");
+      if (password.length < 6)
+        return setErr("Password must be at least 6 characters (no spaces).");
+    }
+    if (!phone) return setErr("Phone number is required.");
+    if (!PHONE_RE.test(phone))
+      return setErr("Enter a valid phone number (10–15 digits).");
+
+    const idErr = validateIdNumber(form.idProofType, idNumber);
     if (idErr) return setErr(idErr);
     if (!frontFile && !staff?.idProofFrontUrl)
       return setErr("Upload the front side of the ID proof.");
+
+    // write the cleaned values back so the confirm step shows exactly what is saved
+    setForm((f) => ({
+      ...f,
+      name,
+      email,
+      phone,
+      password,
+      idProofNumber: idNumber,
+    }));
 
     setConfirmOpen(true);
   };
@@ -241,18 +282,26 @@ const StaffModal = ({
         ? await uploadFile(backFile)
         : (staff?.idProofBackUrl ?? "");
 
+      // cleaned again right before saving, so a space can never get through
+      const clean = {
+        name: cleanName(form.name),
+        email: noSpaces(form.email),
+        phone: noSpaces(form.phone),
+        password: noSpaces(form.password),
+      };
+
       const extras = {
         photoUrl,
         idProofType: form.idProofType,
-        idProofNumber: form.idProofNumber.replace(/\s+/g, ""),
+        idProofNumber: noSpaces(form.idProofNumber),
         idProofFrontUrl,
         idProofBackUrl,
       };
 
       if (editing) {
         await updateStaff(staff!.uid, {
-          name: form.name,
-          phone: form.phone,
+          name: clean.name,
+          phone: clean.phone,
           role: form.role,
           salary: Number(form.salary) || 0,
           permissions,
@@ -262,6 +311,7 @@ const StaffModal = ({
       } else {
         await createStaff({
           ...form,
+          ...clean,
           salary: Number(form.salary) || 0,
           permissions,
           ...extras,
@@ -312,7 +362,9 @@ const StaffModal = ({
               className={fieldCls}
               autoComplete="name"
               value={form.name}
-              onChange={(e) => setForm({ ...form, name: e.target.value })}
+              onChange={(e) =>
+                setForm({ ...form, name: tidyName(e.target.value) })
+              }
             />
           </Label>
 
@@ -324,7 +376,7 @@ const StaffModal = ({
               className={`${fieldCls} ${editing ? "opacity-60" : ""}`}
               value={form.email}
               disabled={editing}
-              onChange={(e) => setForm({ ...form, email: e.target.value })}
+              onChange={setNoSpace("email", "Email")}
             />
           </Label>
 
@@ -334,7 +386,7 @@ const StaffModal = ({
               inputMode="tel"
               className={fieldCls}
               value={form.phone}
-              onChange={(e) => setForm({ ...form, phone: e.target.value })}
+              onChange={setNoSpace("phone", "Phone number")}
             />
           </Label>
 
@@ -373,7 +425,7 @@ const StaffModal = ({
                 autoCapitalize="none"
                 className={fieldCls}
                 value={form.password}
-                onChange={(e) => setForm({ ...form, password: e.target.value })}
+                onChange={setNoSpace("password", "Password")}
               />
             </Label>
           )}
@@ -405,9 +457,7 @@ const StaffModal = ({
                   className={fieldCls}
                   autoCapitalize="characters"
                   value={form.idProofNumber}
-                  onChange={(e) =>
-                    setForm({ ...form, idProofNumber: e.target.value })
-                  }
+                  onChange={setNoSpace("idProofNumber", "ID number")}
                 />
               </Label>
             </div>
