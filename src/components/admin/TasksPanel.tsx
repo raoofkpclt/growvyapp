@@ -10,6 +10,7 @@ import {
   listenMyTasks,
   pauseTask,
   PAUSE_LABELS,
+  recallTask,
   rejectSelfTask,
   rejectTask,
   startTask,
@@ -349,6 +350,8 @@ const TasksPanel = ({
   const [pausing, setPausing] = useState<Task | null>(null); // task waiting for a pause reason
   const [completing, setCompleting] = useState<Task | null>(null); // task waiting for "Complete" confirmation
   const [completeBusy, setCompleteBusy] = useState(false);
+  const [recalling, setRecalling] = useState<Task | null>(null); // task waiting for "Cancel approval" confirmation
+  const [recallBusy, setRecallBusy] = useState(false);
   const [err, setErr] = useState("");
 
   /* ───────────── attendance gate ───────────── */
@@ -455,6 +458,22 @@ const TasksPanel = ({
     } finally {
       setCompleteBusy(false);
       setCompleting(null);
+    }
+  };
+
+  // staff takes the approval request back → task returns to "paused", time is kept
+  const confirmRecall = async () => {
+    if (!recalling) return;
+    const t = recalling;
+    setRecallBusy(true);
+    try {
+      await guard(async () => {
+        await recallTask(t.id, viewer.uid, viewer.name);
+        tell("feedback", t, "Cancelled the approval request to continue working");
+      });
+    } finally {
+      setRecallBusy(false);
+      setRecalling(null);
     }
   };
 
@@ -610,6 +629,15 @@ const TasksPanel = ({
             Complete
           </Btn>
         </>
+      );
+    }
+
+    // sent for approval: staff can take it back and keep working
+    if (t.status === "review") {
+      return (
+        <Btn variant="ghost" className={BTN} onClick={() => setRecalling(t)}>
+          Cancel approval
+        </Btn>
       );
     }
 
@@ -803,7 +831,7 @@ const TasksPanel = ({
                 </>
               )}
 
-              {t.status === "review" && !canApprove(t) && (
+              {t.status === "review" && !canApprove(t) && t.assignedTo !== viewer.uid && (
                 <span className="text-xs text-zinc-500">
                   {isSelfAdded(t)
                     ? "Waiting for the operation manager or an admin"
@@ -890,6 +918,18 @@ const TasksPanel = ({
           loading={completeBusy}
           onClose={() => setCompleting(null)}
           onConfirm={confirmComplete}
+        />
+      )}
+
+      {/* confirm before taking the approval request back */}
+      {recalling && (
+        <ConfirmModal
+          title="Cancel approval request?"
+          message={`“${recalling.title}” will be taken back from approval and set to Paused. Your time is kept. You can resume the work or complete it again.`}
+          confirmText="Cancel approval"
+          loading={recallBusy}
+          onClose={() => setRecalling(null)}
+          onConfirm={confirmRecall}
         />
       )}
 

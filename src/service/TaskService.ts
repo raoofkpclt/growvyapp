@@ -866,7 +866,7 @@ import { isCheckedIn } from "./attendanceGate"; // adjust to where isCheckedIn l
 
 export type TaskStatus = "todo" | "in_progress" | "paused" | "review" | "rework" | "done";
 export type Priority = "low" | "medium" | "high";
-export type PauseReason = "manual" | "checkout" | "auto";
+export type PauseReason = "manual" | "checkout" | "auto"|"recalled";
 /** Only used for tasks staff add for themselves. Empty (null) = normal task / already approved. */
 export type SelfApproval = "pending" | "approved" | "rejected";
 
@@ -949,7 +949,33 @@ export const PAUSE_LABELS: Record<PauseReason, string> = {
   manual: "Paused",
   checkout: "Paused (checked out)",
   auto: "Auto-paused (no check-out)",
+  recalled: "Approval cancelled",
 };
+
+/**
+ * Staff cancels the approval request: the task goes back to "paused" with the
+ * time kept. They can then Resume (timer restarts) or Complete again.
+ * Runs in a transaction, so if the approver approves/rejects at the same moment,
+ * only one of the two actions can win.
+ */
+export const recallTask = (id: string, by: string, byName: string) =>
+  transition(id, (d, now) => {
+    if (d.status !== "review")
+      throw new Error("This task is no longer waiting for approval.");
+    if (d.assignedTo !== by)
+      throw new Error("Only the staff member who did the work can cancel the approval.");
+    return {
+      status: "paused",
+      timerStartedAt: null,
+      completedAt: null,
+      pauseReason: "recalled",
+      pauseNote: "",
+      feedback: [
+        ...(d.feedback ?? []),
+        { by, byName, text: "Cancelled the approval request to continue working", at: now },
+      ],
+    };
+  });
 
 const toTask = (id: string, d: DocumentData): Task => ({
   id,
